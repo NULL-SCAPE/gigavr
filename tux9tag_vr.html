@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TUX9TAG</title>
+<meta name="claude:search" content="TUX9TAG is a small 3D browser game. Play a yellow cube character, collect coins, buy hats, claim a daily reward and toggle movement mods. Blocky bright style, keyboard and mouse.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#8fd3ff;font:15px system-ui,sans-serif;color:#fff}
+canvas{display:block;touch-action:none}
+.ui{position:fixed;background:#151515ee;border-radius:10px;padding:10px 12px}
+#hud{top:calc(10px + env(safe-area-inset-top,0px));left:10px;max-width:260px;line-height:1.5}
+#panel{display:none;right:10px;top:calc(10px + env(safe-area-inset-top,0px));width:220px;border:3px solid #ff8000}
+button{display:block;width:100%;margin-top:6px;padding:8px;border:0;border-radius:6px;background:#333;color:#fff;font:inherit;cursor:pointer}
+button.on{background:#8a4600}
+#tip{left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));display:none;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="ui" id="hud"></div>
+<div class="ui" id="panel"></div>
+<div class="ui" id="tip"></div>
+<button id="vr" class="ui" style="width:auto;top:auto;left:10px;bottom:10px;background:#ff8000">Enter VR</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let save={coins:0,own:{},hat:'',daily:0};
+try{Object.assign(save,JSON.parse(localStorage.getItem('tux9')||'{}'))}catch(e){}
+const store=()=>{try{localStorage.setItem('tux9',JSON.stringify(save))}catch(e){}};
+
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fd3ff);
+const cam=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,200);
+const gl=new THREE.WebGLRenderer({antialias:true});
+gl.setSize(innerWidth,innerHeight);document.body.appendChild(gl.domElement);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();gl.setSize(innerWidth,innerHeight)});
+scene.add(new THREE.HemisphereLight(0xffffff,0x668855,.8));
+const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(5,10,3);scene.add(sun);
+
+const solids=[];
+function box(w,h,d,color,x,y,z,parent=scene,solid=false){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color}));
+  m.position.set(x,y,z);parent.add(m);
+  if(solid)solids.push({x,y,z,w,h,d});
+  return m;
+}
+box(60,1,60,0x55c455,0,-.5,0,scene,true);
+for(const s of[-30,30]){box(1,8,60,0x6e4528,s,4,0,scene,true);box(60,8,1,0x6e4528,0,4,s,scene,true)}
+for(let i=0;i<14;i++){const a=i*.45,r=14+i%4*3,x=Math.cos(a)*r,z=Math.sin(a)*r;
+  box(1,5,1,0x6e4528,x,2.5,z,scene,true);box(3,2,3,0x1f8c3d,x,6,z,scene,true)}
+for(let i=0;i<6;i++)box(1.8,.4,1.8,0xff8000,6+i*2,.5+i*.8,7,scene,true);
+
+function stand(x,color,text){
+  box(2,1,.8,color,x,.5,-6,scene,true);
+  const c=document.createElement('canvas');c.width=512;c.height=128;
+  const g=c.getContext('2d');g.fillStyle='#222';g.fillRect(0,0,512,128);
+  g.fillStyle='#fff';g.font='bold 56px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,64);
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(2,.5),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)}));
+  sign.position.set(x,2.2,-6);scene.add(sign);
+}
+stand(-2,0x1e64d2,'SHOP');stand(2,0xc82828,'DAILY REWARD');
+
+const coins=[];
+const coinGeo=new THREE.CylinderGeometry(.35,.35,.08,20),coinMat=new THREE.MeshLambertMaterial({color:0xffc800});
+for(let i=0;i<22;i++){const m=new THREE.Mesh(coinGeo,coinMat);
+  m.position.set(Math.sin(i*2.4)*(4+i*.8),.8,Math.cos(i*2.4)*(4+i*.8));
+  if(i<3)m.position.set(12+i*2,3.7+i*.8,7);
+  m.rotation.x=Math.PI/2;m.back=0;scene.add(m);coins.push(m)}
+
+const me=new THREE.Group();scene.add(me);
+box(.8,.8,.8,0xffe128,0,1,0,me);
+for(const s of[-1,1]){box(.09,.09,.02,0x111111,s*.17,1.12,-.41,me);box(.22,.18,.35,0xffe128,s*.65,.7,-.1,me)}
+[.4,.32,.22,.1].forEach((w,i)=>box(w,.05,.02,0x111111,0,.94-i*.05,-.41,me));
+const hat=new THREE.Group();me.add(hat);
+const ITEMS={Cap:10,Shades:15,'Top Hat':25,Halo:40,Crown:75};
+function dress(){
+  hat.clear();const n=save.hat,b=(w,h,d,c,x,y,z)=>box(w,h,d,c,x,y,z,hat);
+  if(n==='Cap'){b(.84,.16,.84,0xc82828,0,1.47,0);b(.6,.06,.3,0xc82828,0,1.42,-.52)}
+  if(n==='Shades'){b(.27,.16,.04,0x111111,-.18,1.12,-.44);b(.27,.16,.04,0x111111,.18,1.12,-.44);b(.1,.04,.04,0x111111,0,1.16,-.44)}
+  if(n==='Top Hat'){b(.9,.05,.9,0x151515,0,1.43,0);b(.55,.55,.55,0x151515,0,1.72,0)}
+  if(n==='Halo')for(let i=0;i<10;i++){const a=i*Math.PI/5;b(.18,.06,.1,0xffc800,Math.cos(a)*.3,1.7,Math.sin(a)*.3)}
+  if(n==='Crown'){b(.66,.16,.66,0xffc800,0,1.48,0);for(const x of[-.26,0,.26])b(.12,.2,.12,0xffc800,x,1.66,-.26)}
+}
+dress();
+
+const mods={'Fly (Space/Shift)':false,'Super speed':false,'Super jump':false,'Low gravity':false};
+let pos=new THREE.Vector3(0,0,2),vy=0,yaw=0,pitch=-.25,ground=false,open='';
+const keys={},panel=document.getElementById('panel'),tip=document.getElementById('tip'),hud=document.getElementById('hud');
+function show(what){
+  open=what;panel.style.display=what?'block':'none';panel.textContent='';
+  if(!what)return;
+  const add=(text,on,fn)=>{const b=document.createElement('button');b.textContent=text;b.className=on?'on':'';
+    b.onclick=()=>{fn();b.blur()};panel.appendChild(b)};
+  panel.append(what==='menu'?'TUX9 MOD MENU':'SHOP');
+  if(what==='menu')for(const m in mods)add(m,mods[m],()=>{mods[m]=!mods[m];show('menu')});
+  else for(const n in ITEMS)add(n+' - '+(save.own[n]?(save.hat===n?'wearing':'owned'):ITEMS[n]+' coins'),save.hat===n,()=>{
+    if(!save.own[n]){if(save.coins<ITEMS[n])return;save.coins-=ITEMS[n];save.own[n]=1}
+    save.hat=save.hat===n?'':n;store();dress();show('shop')});
+  add('Close',false,()=>show(''));
+}
+const near=x=>Math.hypot(pos.x-x,pos.z+6)<2.2;
+let msg='',msgUntil=0;
+function use(){
+  if(near(-2))show('shop');
+  else if(near(2)){
+    const left=save.daily+864e5-Date.now();
+    if(left<=0){save.daily=Date.now();save.coins+=5;store();msg='+5 coins'}
+    else msg='Come back in '+Math.ceil(left/36e5)+' h';
+    msgUntil=performance.now()+2500;
+  }
+}
+addEventListener('keydown',e=>{keys[e.code]=true;
+  if(e.code==='Space')e.preventDefault();
+  if(e.code==='KeyM')show(open==='menu'?'':'menu');
+  if(e.code==='KeyE')use()});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+let drag=null;
+gl.domElement.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];gl.domElement.setPointerCapture(e.pointerId)});
+gl.domElement.addEventListener('pointerup',()=>drag=null);
+gl.domElement.addEventListener('pointermove',e=>{if(!drag)return;
+  yaw-=(e.clientX-drag[0])*.005;pitch=Math.max(-1.2,Math.min(.4,pitch-(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]});
+
+const hits=p=>solids.some(s=>Math.abs(p.x-s.x)<s.w/2+.4&&Math.abs(p.z-s.z)<s.d/2+.4&&p.y<s.y+s.h/2-.001&&p.y+1.4>s.y-s.h/2);
+function step(axis,amount){
+  if(!amount)return false;
+  const old=pos[axis];pos[axis]+=amount;
+  if(hits(pos)){pos[axis]=old;return true}
+  return false;
+}
+// ---- VR ----
+gl.xr.enabled=true;
+const rig=new THREE.Group();scene.add(rig);rig.add(cam);
+function sign(w,h,parent,x,y,z){
+  const c=document.createElement('canvas');c.width=512;c.height=Math.round(512*h/w);
+  const t=new THREE.CanvasTexture(c);t.minFilter=THREE.LinearFilter;
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t}));
+  m.position.set(x,y,z);parent.add(m);m.userData={c,t,w,h,text:null};return m;
+}
+function write(m,text,color){
+  const d=m.userData;if(d.text===text+color)return;d.text=text+color;
+  const g=d.c.getContext('2d');g.fillStyle=color||'#222';g.fillRect(0,0,d.c.width,d.c.height);
+  g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.font='bold '+Math.round(d.c.height*.5)+'px sans-serif';
+  g.fillText(text,d.c.width/2,d.c.height/2,d.c.width-10);d.t.needsUpdate=true;
+}
+const hands=[0,1].map(i=>{
+  const grip=gl.xr.getControllerGrip(i);rig.add(grip);box(.1,.08,.14,0xffe128,0,0,0,grip);
+  const h={grip,side:i?'right':'left',pad:null,prev:null,was:false,touch:false};
+  const c=gl.xr.getController(i);rig.add(c);
+  c.addEventListener('connected',e=>{h.side=e.data.handedness;h.pad=e.data.gamepad});
+  return h;
+});
+const buttons=[];
+function button(w,h,parent,x,y,z,fn,onlyRight){
+  const m=sign(w,h,parent,x,y,z);buttons.push({m,fn,onlyRight,inside:false});return m;
+}
+let item=0;const names=Object.keys(ITEMS);
+button(.3,.2,scene,-2.6,1.25,-5.55,()=>item=(item+names.length-1)%names.length);
+const buyB=button(.7,.2,scene,-2,1.25,-5.55,()=>{const n=names[item];
+  if(!save.own[n]){if(save.coins<ITEMS[n])return;save.coins-=ITEMS[n];save.own[n]=1}
+  save.hat=save.hat===n?'':n;store();dress()});
+button(.3,.2,scene,-1.4,1.25,-5.55,()=>item=(item+1)%names.length);
+const claimB=button(.7,.2,scene,2,1.25,-5.55,()=>{if(save.daily+864e5<=Date.now()){save.daily=Date.now();save.coins+=5;store()}});
+const menu=new THREE.Group();scene.add(menu);menu.visible=false;
+const rows=Object.keys(mods).map((n,i)=>button(.3,.06,menu,0,.12-i*.07,0,()=>mods[n]=!mods[n],true));
+const coinSign=sign(.24,.06,menu,0,.2,0);
+let xWas=false,vel=new THREE.Vector3();
+const inside=p=>solids.find(s=>Math.abs(p.x-s.x)<s.w/2&&Math.abs(p.z-s.z)<s.d/2&&Math.abs(p.y-s.y)<s.h/2);
+
+function vrStep(dt){
+  const move=new THREE.Vector3();let touching=0,fly=false;
+  for(const h of hands){
+    const world=h.grip.getWorldPosition(new THREE.Vector3());
+    const local=h.grip.position.clone().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+    const s=inside(world);h.touch=!!s;
+    if(s&&h.was&&h.prev){
+      move.add(h.prev.clone().sub(local));touching++;
+      const top=s.y+s.h/2;if(top-world.y<.3)move.y+=(top-world.y)*.5;
+    }
+    h.was=!!s;h.prev=local;h.world=world;
+    const b=h.pad&&h.pad.buttons;
+    if(h.side==='right'&&b){
+      if(mods['Fly (Space/Shift)']&&b[4]&&b[4].pressed){fly=true;vel.copy(cam.getWorldDirection(new THREE.Vector3())).multiplyScalar(8)}
+      const turn=h.pad.axes[2]||0;
+      if(Math.abs(turn)>.7){if(!h.turned){yaw-=Math.sign(turn)*Math.PI/6;h.turned=true}}else h.turned=false;
+    }
+    if(h.side==='left'&&b){const x=!!(b[4]&&b[4].pressed);if(x&&!xWas)menu.visible=!menu.visible;xWas=x}
+  }
+  if(touching){move.divideScalar(touching);vel.copy(move).divideScalar(dt)}
+  else{
+    if(!fly){vel.y-=(mods['Low gravity']?4:9.8)*dt}
+    move.copy(vel).multiplyScalar(dt);
+  }
+  if(!touching&&hands.some(h=>h.released)){
+    vel.multiplyScalar(mods['Super speed']?1.8:1.1);if(vel.y>0&&mods['Super jump'])vel.y*=1.6;
+  }
+  for(const h of hands){h.released=h.held&&!h.touch;h.held=h.touch}
+  vel.clampLength(0,mods['Super speed']||mods['Super jump']?18:9);
+  for(const a of['x','y','z'])if(step(a,move[a])){vel[a]=0;if(a==='y'&&move.y<0){vel.x*=.8;vel.z*=.8}}
+}
+
+function vrUpdate(){
+  const left=hands.find(h=>h.side==='left'),head=cam.getWorldPosition(new THREE.Vector3());
+  if(left&&left.world){menu.position.copy(left.world).y+=.3;menu.lookAt(head)}
+  const n=names[item];
+  write(buyB,n+(save.own[n]?(save.hat===n?' (wearing)':' (owned)'):' - '+ITEMS[n]),'#1d7a36');
+  write(claimB,save.daily+864e5<=Date.now()?'CLAIM 5':'Come back later','#1d7a36');
+  write(buttons[0].m,'<');write(buttons[2].m,'>');
+  Object.keys(mods).forEach((m,i)=>write(rows[i],m.split(' (')[0],mods[m]?'#8a4600':'#333'));
+  write(coinSign,'Coins: '+save.coins,'#000');
+  for(const b of buttons){
+    let now=false;
+    if(b.m.parent!==menu||menu.visible)for(const h of hands){
+      if(!h.world||(b.onlyRight&&h.side!=='right'))continue;
+      const p=b.m.worldToLocal(h.world.clone());
+      if(Math.abs(p.x)<b.m.userData.w/2&&Math.abs(p.y)<b.m.userData.h/2+.02&&Math.abs(p.z)<.08)now=true;
+    }
+    if(now&&!b.inside)b.fn();
+    b.inside=now;
+  }
+}
+
+const vrButton=document.getElementById('vr');
+vrButton.onclick=async()=>{
+  try{
+    const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+    await gl.xr.setSession(session);vel.set(0,0,0);
+    session.addEventListener('end',()=>{rig.position.set(0,0,0);rig.rotation.y=0;menu.visible=false});
+  }catch(e){vrButton.textContent='VR not available here'}
+};
+let last=performance.now();
+function loop(now){
+  const dt=Math.max(.001,Math.min((now-last)/1000,.04));last=now;
+  const inVR=gl.xr.isPresenting;
+  const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),r=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+  const speed=(mods['Super speed']?13:6)*dt/(Math.hypot(f,r)||1);
+  if(inVR){vrStep(dt)}else{
+  step('x',(-Math.sin(yaw)*f+Math.cos(yaw)*r)*speed);
+  step('z',(-Math.cos(yaw)*f-Math.sin(yaw)*r)*speed);
+  if(mods['Fly (Space/Shift)'])vy=keys.Space?7:(keys.ShiftLeft?-7:0);
+  else{if(keys.Space&&ground)vy=mods['Super jump']?14:8;vy-=(mods['Low gravity']?7:20)*dt}
+  ground=false;
+  if(step('y',vy*dt)){ground=vy<0;vy=0}
+  }
+  me.position.copy(pos);me.rotation.y=yaw;me.visible=!inVR;
+  if(inVR){rig.position.copy(pos);rig.rotation.y=yaw;rig.updateMatrixWorld(true);vrUpdate()}else{
+  const look=new THREE.Vector3(pos.x,pos.y+1.4,pos.z),back=5*Math.cos(pitch);
+  cam.position.set(look.x+Math.sin(yaw)*back,Math.max(.3,look.y-Math.sin(pitch)*5),look.z+Math.cos(yaw)*back);
+  cam.lookAt(look);
+  }
+  for(const c of coins){
+    c.visible=now>c.back;c.rotation.z+=dt*2;
+    if(c.visible&&c.position.distanceTo(new THREE.Vector3(pos.x,pos.y+.8,pos.z))<1){c.back=now+30000;save.coins++;store()}
+  }
+  hud.innerHTML='<b>Coins: '+save.coins+'</b><br>WASD move, Space jump<br>Drag to look, M mod menu<br>E use a stand';
+  const hint=now<msgUntil?msg:near(-2)?'Press E to shop':near(2)?'Press E for daily reward':'';
+  tip.style.display=hint?'block':'none';tip.textContent=hint;
+  gl.render(scene,cam);
+}
+gl.setAnimationLoop(loop);
+</script>
+</body>
+</html>
